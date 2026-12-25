@@ -3,23 +3,21 @@ import {
   Activity, CircuitBoard, FolderOpen, Gauge, Library, Menu, Plus,
   Save, Settings, Share2, Trash2, Zap, Info, Play
 } from "lucide-react";
-import type { CircuitPart, ComponentKind } from "./types";
+import type {
+  CircuitPart, ComponentKind, CircuitConnection, CircuitTerminal
+} from "./types";
+import { getPartTerminals } from "./circuitTerminals";
+import {
+  createConnection, removeConnectionsForPart
+} from "./circuitConnections";
 import { translations, languageOptions, type LanguageCode } from "./translations";
 
 const componentSymbols: Record<ComponentKind, string> = {
-  source: "V",
-  resistor: "R",
-  led: "D",
-  ground: "GND",
+  source: "V", resistor: "R", led: "D", ground: "GND",
 };
-
 const componentValues: Record<ComponentKind, string> = {
-  source: "5V",
-  resistor: "1kΩ",
-  led: "Red",
-  ground: "0V",
+  source: "5V", resistor: "1kΩ", led: "Red", ground: "0V",
 };
-
 const initialParts: CircuitPart[] = [
   { id: "p1", kind: "source", x: 90, y: 100, value: "5V" },
   { id: "p2", kind: "resistor", x: 245, y: 100, value: "1kΩ" },
@@ -27,38 +25,154 @@ const initialParts: CircuitPart[] = [
   { id: "p4", kind: "ground", x: 395, y: 205, value: "0V" },
 ];
 
+const wiringText = {
+  ar: {
+    wireMode: "وضع التوصيل", startWire: "بدء توصيل", cancelWire: "إلغاء التوصيل",
+    chooseFirst: "اضغط على الطرف الأول للسلك.", chooseSecond: "اختر طرفاً من مكوّن آخر لإكمال التوصيل.",
+    connectionAdded: "تم إنشاء التوصيل الكهربائي.", invalidConnection: "هذا التوصيل غير صالح أو موجود بالفعل.",
+    connectionsCount: "توصيلات", deleteConnection: "حذف التوصيل",
+    actualWires: "التوصيلات الكهربائية الفعلية", selectedConnection: "توصيل محدد",
+    terminal: "طرف توصيل", wireHelp: "فعّل وضع التوصيل ثم اختر طرفين من مكوّنين مختلفين.",
+    noConnection: "لا يوجد توصيل محدد."
+  },
+  en: {
+    wireMode: "Wiring mode", startWire: "Start wiring", cancelWire: "Cancel wiring",
+    chooseFirst: "Select the first wire terminal.", chooseSecond: "Select a terminal on another component.",
+    connectionAdded: "Electrical connection created.", invalidConnection: "This connection is invalid or already exists.",
+    connectionsCount: "connections", deleteConnection: "Delete connection",
+    actualWires: "Actual electrical connections", selectedConnection: "Selected connection",
+    terminal: "Terminal", wireHelp: "Enable wiring mode, then select terminals on two different components.",
+    noConnection: "No connection selected."
+  },
+  fr: {
+    wireMode: "Mode câblage", startWire: "Commencer le câblage", cancelWire: "Annuler",
+    chooseFirst: "Sélectionnez la première borne.", chooseSecond: "Sélectionnez une borne sur un autre composant.",
+    connectionAdded: "Connexion électrique créée.", invalidConnection: "Connexion invalide ou déjà existante.",
+    connectionsCount: "connexions", deleteConnection: "Supprimer la connexion",
+    actualWires: "Connexions électriques réelles", selectedConnection: "Connexion sélectionnée",
+    terminal: "Borne", wireHelp: "Activez le câblage puis sélectionnez deux bornes de composants différents.",
+    noConnection: "Aucune connexion sélectionnée."
+  },
+  de: {
+    wireMode: "Verdrahtungsmodus", startWire: "Verdrahtung starten", cancelWire: "Abbrechen",
+    chooseFirst: "Ersten Anschluss auswählen.", chooseSecond: "Anschluss an einer anderen Komponente auswählen.",
+    connectionAdded: "Elektrische Verbindung erstellt.", invalidConnection: "Verbindung ungültig oder bereits vorhanden.",
+    connectionsCount: "Verbindungen", deleteConnection: "Verbindung löschen",
+    actualWires: "Tatsächliche elektrische Verbindungen", selectedConnection: "Ausgewählte Verbindung",
+    terminal: "Anschluss", wireHelp: "Verdrahtungsmodus aktivieren und zwei Anschlüsse verschiedener Komponenten wählen.",
+    noConnection: "Keine Verbindung ausgewählt."
+  },
+  es: {
+    wireMode: "Modo de cableado", startWire: "Iniciar cableado", cancelWire: "Cancelar",
+    chooseFirst: "Seleccione el primer terminal.", chooseSecond: "Seleccione un terminal de otro componente.",
+    connectionAdded: "Conexión eléctrica creada.", invalidConnection: "Conexión no válida o ya existente.",
+    connectionsCount: "conexiones", deleteConnection: "Eliminar conexión",
+    actualWires: "Conexiones eléctricas reales", selectedConnection: "Conexión seleccionada",
+    terminal: "Terminal", wireHelp: "Active el cableado y seleccione terminales de dos componentes distintos.",
+    noConnection: "No hay conexión seleccionada."
+  },
+  zh: {
+    wireMode: "接线模式", startWire: "开始接线", cancelWire: "取消接线",
+    chooseFirst: "选择第一个接线端。", chooseSecond: "选择另一个元件上的接线端。",
+    connectionAdded: "电气连接已创建。", invalidConnection: "连接无效或已经存在。",
+    connectionsCount: "条连接", deleteConnection: "删除连接",
+    actualWires: "实际电气连接", selectedConnection: "已选连接",
+    terminal: "接线端", wireHelp: "开启接线模式，然后选择两个不同元件的接线端。",
+    noConnection: "未选择连接。"
+  },
+  ru: {
+    wireMode: "Режим соединения", startWire: "Начать соединение", cancelWire: "Отмена",
+    chooseFirst: "Выберите первую клемму.", chooseSecond: "Выберите клемму другого компонента.",
+    connectionAdded: "Электрическое соединение создано.", invalidConnection: "Соединение недопустимо или уже существует.",
+    connectionsCount: "соединений", deleteConnection: "Удалить соединение",
+    actualWires: "Реальные электрические соединения", selectedConnection: "Выбранное соединение",
+    terminal: "Клемма", wireHelp: "Включите режим соединения и выберите клеммы двух разных компонентов.",
+    noConnection: "Соединение не выбрано."
+  },
+} as const;
+
+function isComponentKind(value: unknown): value is ComponentKind {
+  return value === "source" || value === "resistor" || value === "led" || value === "ground";
+}
+
+function validateProject(data: any): {
+  parts: CircuitPart[];
+  connections: CircuitConnection[];
+} {
+  if (!data || !Array.isArray(data.parts)) throw new Error("Invalid project");
+  const ids = new Set<string>();
+  const parts: CircuitPart[] = data.parts.map((part: any) => {
+    if (!part || typeof part.id !== "string" || !part.id ||
+        !isComponentKind(part.kind) || !Number.isFinite(part.x) ||
+        !Number.isFinite(part.y) || typeof part.value !== "string" ||
+        ids.has(part.id)) throw new Error("Invalid component");
+    ids.add(part.id);
+    return { id: part.id, kind: part.kind, x: part.x, y: part.y, value: part.value };
+  });
+  const validTerminals = new Map<string, CircuitTerminal>();
+  parts.forEach((part) => getPartTerminals(part).forEach((terminal) => validTerminals.set(terminal.id, terminal)));
+  const rawConnections = Array.isArray(data.connections) ? data.connections : [];
+  const seen = new Set<string>();
+  const connections: CircuitConnection[] = rawConnections.map((connection: any) => {
+    if (!connection || typeof connection.id !== "string" ||
+        typeof connection.fromPartId !== "string" || typeof connection.toPartId !== "string" ||
+        typeof connection.fromTerminalId !== "string" || typeof connection.toTerminalId !== "string") {
+      throw new Error("Invalid connection");
+    }
+    const from = validTerminals.get(connection.fromTerminalId);
+    const to = validTerminals.get(connection.toTerminalId);
+    if (!from || !to || from.partId !== connection.fromPartId ||
+        to.partId !== connection.toPartId || from.partId === to.partId) {
+      throw new Error("Invalid connection endpoints");
+    }
+    const pair = [from.id, to.id].sort().join("|");
+    if (seen.has(pair)) throw new Error("Duplicate connection");
+    seen.add(pair);
+    return {
+      id: connection.id, fromPartId: from.partId, fromTerminalId: from.id,
+      toPartId: to.partId, toTerminalId: to.id,
+    };
+  });
+  return { parts, connections };
+}
+
 function App() {
   const [language, setLanguage] = useState<LanguageCode>("ar");
   const t = translations[language];
+  const w = wiringText[language];
   const direction = languageOptions.find((item) => item.code === language)?.direction ?? "ltr";
   const [parts, setParts] = useState<CircuitPart[]>(initialParts);
+  const [connections, setConnections] = useState<CircuitConnection[]>([]);
   const [selected, setSelected] = useState<string | null>("p2");
+  const [selectedConnection, setSelectedConnection] = useState<string | null>(null);
+  const [wireMode, setWireMode] = useState(false);
+  const [pendingTerminal, setPendingTerminal] = useState<string | null>(null);
+  const [wireNotice, setWireNotice] = useState("");
   const [projectName, setProjectName] = useState("دائرة LED تجريبية");
   const [notice, setNotice] = useState<{ key: keyof typeof translations.ar; component?: ComponentKind }>({ key: "initialNotice" });
   const [showLibrary, setShowLibrary] = useState(true);
 
   const selectedPart = useMemo(() => parts.find((part) => part.id === selected) ?? null, [parts, selected]);
+  const terminals = useMemo(() => parts.flatMap(getPartTerminals), [parts]);
+  const terminalMap = useMemo(() => new Map(terminals.map((terminal) => [terminal.id, terminal])), [terminals]);
   const palette = (Object.keys(componentSymbols) as ComponentKind[]).map((kind) => ({
-    kind,
-    label: t[kind],
-    symbol: componentSymbols[kind],
-    value: componentValues[kind],
+    kind, label: t[kind], symbol: componentSymbols[kind], value: componentValues[kind],
   }));
-
-  const noticeText = notice.key === "addedPart" && notice.component
+  const noticeText = wireNotice || (notice.key === "addedPart" && notice.component
     ? t.addedPart.replace("{component}", t[notice.component])
-    : t[notice.key];
+    : t[notice.key]);
 
   function addPart(kind: ComponentKind) {
     const part: CircuitPart = {
-      id: crypto.randomUUID(),
-      kind,
+      id: crypto.randomUUID(), kind,
       x: 80 + (parts.length % 4) * 75,
       y: 260 + Math.floor(parts.length / 4) * 65,
       value: componentValues[kind],
     };
     setParts((current) => [...current, part]);
     setSelected(part.id);
+    setSelectedConnection(null);
+    setWireNotice("");
     setNotice({ key: "addedPart", component: kind });
   }
 
@@ -70,12 +184,59 @@ function App() {
   function removeSelected() {
     if (!selected) return;
     setParts((current) => current.filter((part) => part.id !== selected));
+    setConnections((current) => removeConnectionsForPart(current, selected));
     setSelected(null);
+    setSelectedConnection(null);
+    setWireNotice("");
     setNotice({ key: "deleted" });
   }
 
+  function toggleWireMode() {
+    setWireMode((current) => !current);
+    setPendingTerminal(null);
+    setSelectedConnection(null);
+    setWireNotice(wireMode ? "" : w.chooseFirst);
+  }
+
+  function handleTerminalClick(terminal: CircuitTerminal) {
+    if (!wireMode) return;
+    setWireNotice("");
+    if (!pendingTerminal) {
+      setPendingTerminal(terminal.id);
+      setWireNotice(w.chooseSecond);
+      return;
+    }
+    const from = terminalMap.get(pendingTerminal);
+    if (!from) {
+      setPendingTerminal(terminal.id);
+      setWireNotice(w.chooseSecond);
+      return;
+    }
+    const connection = createConnection(from, terminal, connections);
+    if (!connection) {
+      setWireNotice(w.invalidConnection);
+      setPendingTerminal(null);
+      return;
+    }
+    setConnections((current) => [...current, connection]);
+    setPendingTerminal(null);
+    setWireMode(false);
+    setSelected(null);
+    setSelectedConnection(connection.id);
+    setWireNotice(w.connectionAdded);
+  }
+
+  function deleteSelectedConnection() {
+    if (!selectedConnection) return;
+    setConnections((current) => current.filter((connection) => connection.id !== selectedConnection));
+    setSelectedConnection(null);
+    setWireNotice("");
+  }
+
   function saveProject() {
-    const payload = { app: "PI ELECTRONICS LAB", version: "0.1.0", projectName, parts };
+    const payload = {
+      app: "PI ELECTRONICS LAB", version: "0.2.0", projectName, parts, connections,
+    };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
@@ -92,10 +253,15 @@ function App() {
     reader.onload = () => {
       try {
         const data = JSON.parse(String(reader.result));
-        if (!Array.isArray(data.parts)) throw new Error("invalid");
-        setParts(data.parts);
+        const project = validateProject(data);
+        setParts(project.parts);
+        setConnections(project.connections);
         setProjectName(typeof data.projectName === "string" ? data.projectName : t.importedProject);
         setSelected(null);
+        setSelectedConnection(null);
+        setWireMode(false);
+        setPendingTerminal(null);
+        setWireNotice("");
         setNotice({ key: "loaded" });
       } catch {
         setNotice({ key: "loadError" });
@@ -161,11 +327,17 @@ function App() {
                   <input type="file" accept="application/json,.json" onChange={(event) => loadProject(event.target.files?.[0])} />
                 </label>
                 <button className="tool-btn simulate" onClick={() => setNotice({ key: "simulationUnavailable" })}><Play size={15} /> {t.simulate}</button>
+                <button className={`tool-btn ${wireMode ? "simulate" : ""}`} onClick={toggleWireMode}>
+                  <Share2 size={16} /> {wireMode ? w.cancelWire : w.startWire}
+                </button>
               </div>
             </div>
 
             <div className="canvas-wrap">
-              <div className="canvas-caption"><span>{t.designArea}</span><span>{parts.length} {t.componentsCount}</span></div>
+              <div className="canvas-caption">
+                <span>{t.designArea}</span>
+                <span>{parts.length} {t.componentsCount} · {connections.length} {w.connectionsCount}</span>
+              </div>
               <svg className="circuit-canvas" viewBox="0 0 520 350" role="img" aria-label={t.circuitDrawing}>
                 <defs>
                   <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse">
@@ -173,22 +345,82 @@ function App() {
                   </pattern>
                 </defs>
                 <rect width="520" height="350" fill="url(#dots)" />
-                <path d="M90 100 H245 M245 100 H395 M395 100 V205" stroke="#64748b" strokeWidth="2.5" strokeDasharray="6 5" fill="none" />
+                {connections.map((connection) => {
+                  const from = terminalMap.get(connection.fromTerminalId);
+                  const to = terminalMap.get(connection.toTerminalId);
+                  if (!from || !to) return null;
+                  const active = selectedConnection === connection.id;
+                  return (
+                    <g key={connection.id} onClick={() => {
+                      setSelectedConnection(connection.id);
+                      setSelected(null);
+                    }} style={{ cursor: "pointer" }}>
+                      <line x1={from.x} y1={from.y} x2={to.x} y2={to.y}
+                        stroke="transparent" strokeWidth="16" />
+                      <line x1={from.x} y1={from.y} x2={to.x} y2={to.y}
+                        stroke={active ? "#2563eb" : "#16a34a"} strokeWidth={active ? 4 : 3}
+                        strokeLinecap="round" />
+                    </g>
+                  );
+                })}
                 {parts.map((part) => {
                   const isSelected = selected === part.id;
                   const color = part.kind === "source" ? "#2563eb" : part.kind === "resistor" ? "#a16207" : part.kind === "led" ? "#dc2626" : "#475569";
                   return (
-                    <g key={part.id} transform={`translate(${part.x},${part.y})`} onClick={() => setSelected(part.id)} className="svg-part">
+                    <g key={part.id} transform={`translate(${part.x},${part.y})`}
+                      onClick={() => {
+                        if (wireMode) return;
+                        setSelected(part.id);
+                        setSelectedConnection(null);
+                      }} className="svg-part">
                       {isSelected && <circle r="29" fill="#dbeafe" stroke="#2563eb" strokeDasharray="3 3" />}
-                      {part.kind === "resistor" && <><path d="M-25 0 H-13 L-8 -9 L0 9 L8 -9 L13 0 H25" stroke={color} strokeWidth="3" fill="none" /><text y="30" textAnchor="middle" className="svg-label">{part.value}</text></>}
-                      {part.kind === "source" && <><circle r="19" fill="white" stroke={color} strokeWidth="2.5" /><path d="M-8 0 H8 M0 -8 V8" stroke={color} strokeWidth="2" /><text y="32" textAnchor="middle" className="svg-label">{part.value}</text></>}
-                      {part.kind === "led" && <><path d="M-18 -12 L4 0 L-18 12 Z" fill="#fecaca" stroke={color} strokeWidth="2" /><path d="M5 -14 V14 M10 -17 L18 -25 M14 -8 L22 -16" stroke={color} strokeWidth="2" fill="none" /><text y="34" textAnchor="middle" className="svg-label">{part.value}</text></>}
-                      {part.kind === "ground" && <><path d="M0 -14 V0 M-16 0 H16 M-11 7 H11 M-5 14 H5" stroke={color} strokeWidth="2.5" fill="none" /><text y="31" textAnchor="middle" className="svg-label">GND</text></>}
+                      {part.kind === "resistor" && <>
+                        <path d="M-35 0 H-13 L-8 -9 L0 9 L8 -9 L13 0 H35" stroke={color} strokeWidth="3" fill="none" />
+                        <text y="30" textAnchor="middle" className="svg-label">{part.value}</text>
+                      </>}
+                      {part.kind === "source" && <>
+                        <path d="M-40 0 H-19 M19 0 H40" stroke={color} strokeWidth="2.5" />
+                        <circle r="19" fill="white" stroke={color} strokeWidth="2.5" />
+                        <path d="M-8 0 H8 M0 -8 V8" stroke={color} strokeWidth="2" />
+                        <text y="32" textAnchor="middle" className="svg-label">{part.value}</text>
+                      </>}
+                      {part.kind === "led" && <>
+                        <path d="M-25 0 H-18 M4 0 H25" stroke={color} strokeWidth="2.5" />
+                        <path d="M-18 -12 L4 0 L-18 12 Z" fill="#fecaca" stroke={color} strokeWidth="2" />
+                        <path d="M5 -14 V14 M10 -17 L18 -25 M14 -8 L22 -16" stroke={color} strokeWidth="2" fill="none" />
+                        <text y="34" textAnchor="middle" className="svg-label">{part.value}</text>
+                      </>}
+                      {part.kind === "ground" && <>
+                        <path d="M0 -20 V0 M-16 0 H16 M-11 7 H11 M-5 14 H5" stroke={color} strokeWidth="2.5" fill="none" />
+                        <text y="31" textAnchor="middle" className="svg-label">GND</text>
+                      </>}
+                    </g>
+                  );
+                })}
+                {terminals.map((terminal) => {
+                  const active = pendingTerminal === terminal.id;
+                  return (
+                    <g key={terminal.id} onClick={(event) => {
+                      event.stopPropagation();
+                      handleTerminalClick(terminal);
+                    }} role="button" tabIndex={0}
+                      aria-label={`${w.terminal}: ${terminal.name}`}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") handleTerminalClick(terminal);
+                      }} style={{ cursor: wireMode ? "crosshair" : "default" }}>
+                      <circle cx={terminal.x} cy={terminal.y} r="10" fill="transparent" />
+                      <circle cx={terminal.x} cy={terminal.y} r={active ? 6 : 4}
+                        fill={active ? "#f59e0b" : wireMode ? "#2563eb" : "#64748b"}
+                        stroke="white" strokeWidth="1.5" />
                     </g>
                   );
                 })}
               </svg>
-              <div className="canvas-legend"><span><i className="legend-dot selected" /> {t.selectedItem}</span><span><i className="legend-line" /> {t.guideLines}</span></div>
+              <div className="canvas-legend">
+                <span><i className="legend-dot selected" /> {t.selectedItem}</span>
+                <span><i className="legend-line" /> {w.actualWires}</span>
+              </div>
+              {wireMode && <p className="muted">{w.wireHelp}</p>}
             </div>
 
             <div className="status-strip"><Activity size={16} /><span>{noticeText}</span></div>
@@ -207,7 +439,14 @@ function App() {
                 <div className="readonly-field code">{selectedPart.id}</div>
                 <button className="danger-btn" onClick={removeSelected}><Trash2 size={16} /> {t.deleteItem}</button>
               </div>
-            ) : <div className="empty-state">{t.selectItem}</div>}
+            ) : selectedConnection ? (
+              <div className="properties-content">
+                <div className="selected-preview"><Share2 size={24} /></div>
+                <label>{w.selectedConnection}</label>
+                <div className="readonly-field code">{selectedConnection}</div>
+                <button className="danger-btn" onClick={deleteSelectedConnection}><Trash2 size={16} /> {w.deleteConnection}</button>
+              </div>
+            ) : <div className="empty-state">{t.selectItem}<p>{w.noConnection}</p></div>}
           </aside>
         </section>
 
